@@ -11,9 +11,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Mem-parsing raw banking transfer logs, menghitung biaya admin,
- * memvalidasi cut-off RTGS, dan membuat laporan audit QA.
- *
  * Catatan simulasi:
  * - SUCCESS dianggap sebagai transaksi yang sudah mendebit rekening sumber.
  * - PENDING dan FAILED belum dianggap sebagai debit final.
@@ -26,11 +23,6 @@ public class BankTransferValidator {
     private static final LocalTime RTGS_OPENING_TIME = LocalTime.of(8, 0, 0);
     private static final LocalTime RTGS_CUTOFF_TIME = LocalTime.of(15, 0, 0);
 
-    /*
-     * DOTALL membuat regex dapat membaca payload yang memiliki line break.
-     * Nama bank tujuan boleh mengandung spasi atau underscore, misalnya
-     * "BANK SYARIAH INDONESIA" dan "CIMB_NIAGA".
-     */
     private static final Pattern TRANSFER_PATTERN = Pattern.compile(
             "TRX:\\s*(?<trxCode>FT\\d{8}-\\d{6})\\s*\\|\\s*" +
                     "Waktu:\\s*(?<timestamp>\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}:\\d{2})\\s*\\|\\s*" +
@@ -44,7 +36,7 @@ public class BankTransferValidator {
                     "Berita:\\s*(?<description>[^|]*)\\|\\s*" +
                     "Ref Bank:\\s*(?<bankReference>[A-Z0-9-]+)\\s*\\|\\s*" +
                     "Status:\\s*(?<status>SUCCESS|PENDING|FAILED|REJECTED)\\s*",
-            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+            Pattern.CASE_INSENSITIVE);
 
     private record TransferAudit(
             String transactionCode,
@@ -243,7 +235,7 @@ public class BankTransferValidator {
                 transferType);
         boolean debitPosted = "SUCCESS".equals(transactionStatus);
 
-        // Biaya admin hanya dibebankan pada transaksi SUCCESS dalam simulasi ini.
+        // Biaya admin hanya dibebankan pada transaksi SUCCESS.
         double adminFeeCharged = debitPosted ? adminFeeRate : 0.0;
         double totalDebit = debitPosted ? transferAmount + adminFeeCharged : 0.0;
 
@@ -288,7 +280,7 @@ public class BankTransferValidator {
             String sourceBank,
             String destinationBank,
             String transferType) {
-        // Business rule: transfer ke bank yang sama bebas biaya admin.
+        // transfer ke bank yang sama bebas biaya admin.
         if (sourceBank.equalsIgnoreCase(destinationBank)) {
             return 0.0;
         }
@@ -327,9 +319,7 @@ public class BankTransferValidator {
         boolean withinOperatingHours = !transactionTime.isBefore(RTGS_OPENING_TIME)
                 && !transactionTime.isAfter(RTGS_CUTOFF_TIME);
 
-        return withinOperatingHours
-                ? "[SAME_DAY_SETTLED]"
-                : "[PENDING_NEXT_DAY_SETTLEMENT]";
+        return withinOperatingHours ? "[SAME_DAY_SETTLED]" : "[PENDING_NEXT_DAY_SETTLEMENT]";
     }
 
     private static String normalizeWhitespace(String value) {
@@ -356,25 +346,11 @@ public class BankTransferValidator {
 
         report.append("\nBANK TRANSFER QA AUDIT REPORT\n");
         report.append("Rekening sumber: BNI - 5210984122 (Budi Santoso)\n");
-        report.append("Jumlah payload diterima: ")
-                .append(totalPayloads)
-                .append(" | Berhasil diparsing: ")
-                .append(audits.size())
-                .append(" | Gagal diparsing: ")
-                .append(parsingErrors.size())
-                .append("\n");
+        report.append("Jumlah payload diterima: ").append(totalPayloads).append(" | Berhasil diparsing: ")
+                .append(audits.size()).append(" | Gagal diparsing: ").append(parsingErrors.size()).append("\n");
         report.append(line).append('\n');
-        report.append(String.format(
-                rowFormat,
-                "KODE TRX",
-                "TANGGAL/WAKTU",
-                "BANK / PENERIMA",
-                "TIPE TRANSFER",
-                "NOMINAL",
-                "ADMIN (TARIF / DIBEBANKAN)",
-                "DEBIT AKTUAL",
-                "STATUS",
-                "STATUS KLIRING"));
+        report.append(String.format(rowFormat, "KODE TRX", "TANGGAL/WAKTU", "BANK / PENERIMA", "TIPE TRANSFER",
+                "NOMINAL", "ADMIN (TARIF / DIBEBANKAN)", "DEBIT AKTUAL", "STATUS", "STATUS KLIRING"));
         report.append(line).append('\n');
 
         for (TransferAudit audit : audits) {
@@ -382,12 +358,9 @@ public class BankTransferValidator {
                 sameBankTransferCount++;
             }
 
-            String recipient = truncate(
-                    audit.destinationBank() + " / " + audit.destinationName(),
-                    40);
+            String recipient = truncate(audit.destinationBank() + " / " + audit.destinationName(), 40);
 
-            String adminFeeLabel = formatRupiah(audit.adminFeeRate())
-                    + " / " + formatRupiah(audit.adminFeeCharged());
+            String adminFeeLabel = formatRupiah(audit.adminFeeRate()) + " / " + formatRupiah(audit.adminFeeCharged());
 
             report.append(String.format(
                     rowFormat,
@@ -460,8 +433,7 @@ public class BankTransferValidator {
     }
 
     private static String formatRupiah(double amount) {
-        NumberFormat formatter = NumberFormat.getCurrencyInstance(
-                Locale.forLanguageTag("id-ID"));
+        NumberFormat formatter = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("id-ID"));
         formatter.setMinimumFractionDigits(2);
         formatter.setMaximumFractionDigits(2);
         return formatter.format(amount);
